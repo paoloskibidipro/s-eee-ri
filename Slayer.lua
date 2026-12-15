@@ -58,12 +58,73 @@ local PRED_BOOST_V = 1.05   -- vertical    (era 1.10 global, menor para estabili
 -- │  lastManualShotTime  → seteado SÓLO al disparar manualmente (keybind/btn)│
 -- │  isGunReadyToShoot() → compara contra lastShotTimestamp únicamente       │
 -- └─────────────────────────────────────────────────────────────────────────┘
+local function detectArceusX()
+    local fn = rawget(_G, "identifyexecutor") or rawget(_G, "getexecutorname")
+    if type(fn) ~= "function" then
+        local ok, res = pcall(function() return identifyexecutor or getexecutorname end)
+        fn = ok and res or nil
+    end
+    if type(fn) == "function" then
+        local ok, name = pcall(fn)
+        if ok and type(name) == "string" then
+            return name:lower():find("arceus", 1, true) ~= nil
+        end
+    end
+    return false
+end
+
+local IS_ARCEUS_X = detectArceusX()
+local BASE_LINE_SCALE = IS_ARCEUS_X and 0.50 or 1.0
+
+local IS_OFFICIAL_MM2 = (game.PlaceId == 142823291 or game.GameId == 66654135)
+local GUN_RELOAD_COOLDOWN = 3.5   -- MM2 oficial
+local COPY_DEFAULT_COOLDOWN = 1.1 -- Copias de MM2 (armas rápidas 1.0s - 1.2s)
+local CachedCopyCooldowns = setmetatable({}, { __mode = "k" })
+local lastKnownCopyCooldown = COPY_DEFAULT_COOLDOWN
+
 local lastShotTimestamp  = 0
 local lastManualShotTime = 0
-local GUN_RELOAD_COOLDOWN = 3.6  -- segundos; ajusta si MM2 cambia
 
-local function isGunReadyToShoot()
-    return (os_clock() - lastShotTimestamp) >= GUN_RELOAD_COOLDOWN
+local function getWeaponCooldown(gun)
+    if IS_OFFICIAL_MM2 then
+        return GUN_RELOAD_COOLDOWN
+    end
+    if gun and CachedCopyCooldowns[gun] ~= nil then
+        if CachedCopyCooldowns[gun] then
+            lastKnownCopyCooldown = CachedCopyCooldowns[gun]
+            return CachedCopyCooldowns[gun]
+        end
+        return COPY_DEFAULT_COOLDOWN
+    end
+    local detected = nil
+    if gun then
+        local attrNames = { "Cooldown", "ReloadTime", "Reload", "FireRate", "ShotCooldown", "Delay" }
+        for _, attr in ipairs(attrNames) do
+            local v = gun:GetAttribute(attr)
+            if type(v) == "number" and v >= 0.4 and v <= 5.0 then
+                detected = v
+                break
+            end
+            local child = gun:FindFirstChild(attr, true)
+            if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then
+                local nv = child.Value
+                if type(nv) == "number" and nv >= 0.4 and nv <= 5.0 then
+                    detected = nv
+                    break
+                end
+            end
+        end
+        CachedCopyCooldowns[gun] = detected or false
+        if detected then
+            lastKnownCopyCooldown = detected
+            return detected
+        end
+    end
+    return lastKnownCopyCooldown or COPY_DEFAULT_COOLDOWN
+end
+
+local function isGunReadyToShoot(gun)
+    return (os_clock() - lastShotTimestamp) >= getWeaponCooldown(gun)
 end
 
 -- Retorna si el disparo manual reciente podría generar falso positivo
@@ -1115,22 +1176,22 @@ end
 -- 📊 TRACERS RENDER SETUP
 -- ═══════════════════════════════════════════════════════════════════════════
 local MinPredictionLine  = Drawing.new("Line")
-MinPredictionLine.Color  = color3RGB(4,0,220); MinPredictionLine.Thickness  = 2.0; MinPredictionLine.Transparency  = 1.0; MinPredictionLine.ZIndex  = 5
+MinPredictionLine.Color  = color3RGB(4,0,220); MinPredictionLine.Thickness  = 2.0 * BASE_LINE_SCALE; MinPredictionLine.Transparency  = 1.0; MinPredictionLine.ZIndex  = 5
 
 local PredictionLine     = Drawing.new("Line")
-PredictionLine.Color     = color3RGB(255,35,35); PredictionLine.Thickness     = 2.0; PredictionLine.Transparency     = 1.0; PredictionLine.ZIndex     = 10
+PredictionLine.Color     = color3RGB(255,35,35); PredictionLine.Thickness     = 2.0 * BASE_LINE_SCALE; PredictionLine.Transparency     = 1.0; PredictionLine.ZIndex     = 10
 
 local LeadTimeLine       = Drawing.new("Line")
-LeadTimeLine.Color       = color3RGB(35,255,35); LeadTimeLine.Thickness       = 1.8; LeadTimeLine.Transparency       = 1.0; LeadTimeLine.ZIndex       = 7
+LeadTimeLine.Color       = color3RGB(35,255,35); LeadTimeLine.Thickness       = 1.8 * BASE_LINE_SCALE; LeadTimeLine.Transparency       = 1.0; LeadTimeLine.ZIndex       = 7
 
 local LeadTimePredLine   = Drawing.new("Line")
-LeadTimePredLine.Color   = color3RGB(35,255,35); LeadTimePredLine.Thickness   = 1.8; LeadTimePredLine.Transparency   = 1.0; LeadTimePredLine.ZIndex   = 8
+LeadTimePredLine.Color   = color3RGB(35,255,35); LeadTimePredLine.Thickness   = 1.8 * BASE_LINE_SCALE; LeadTimePredLine.Transparency   = 1.0; LeadTimePredLine.ZIndex   = 8
 
 local ConfirmWallLine    = Drawing.new("Line")
-ConfirmWallLine.Color    = color3RGB(0,0,0); ConfirmWallLine.Thickness    = 2.0; ConfirmWallLine.Transparency    = 1.0; ConfirmWallLine.ZIndex    = 8
+ConfirmWallLine.Color    = color3RGB(0,0,0); ConfirmWallLine.Thickness    = 2.0 * BASE_LINE_SCALE; ConfirmWallLine.Transparency    = 1.0; ConfirmWallLine.ZIndex    = 8
 
 local PredictionXYLine   = Drawing.new("Line")
-PredictionXYLine.Color   = color3RGB(170,0,255); PredictionXYLine.Thickness   = 2.0; PredictionXYLine.Transparency   = 1.0; PredictionXYLine.ZIndex   = 9
+PredictionXYLine.Color   = color3RGB(170,0,255); PredictionXYLine.Thickness   = 2.0 * BASE_LINE_SCALE; PredictionXYLine.Transparency   = 1.0; PredictionXYLine.ZIndex   = 9
 
 table.insert(_G.KillerHubLines, MinPredictionLine)
 table.insert(_G.KillerHubLines, PredictionLine)
@@ -1139,7 +1200,14 @@ table.insert(_G.KillerHubLines, LeadTimePredLine)
 table.insert(_G.KillerHubLines, ConfirmWallLine)
 table.insert(_G.KillerHubLines, PredictionXYLine)
 
+
 local worldToViewport = Camera.WorldToViewportPoint
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    if workspace.CurrentCamera then
+        Camera = workspace.CurrentCamera
+        worldToViewport = Camera.WorldToViewportPoint
+    end
+end)
 
 local function adaptiveLerp(cur, tgt, baseA)
     if not cur then return tgt end
@@ -1417,7 +1485,7 @@ local function startWaitingForSight(initialTarget)
                 local isClearSight        = bestPart and (not isBlocked or shotType == "Piercer Bullet")
 
                 -- Disparar sólo cuando LOS Y cooldown se cumplen simultáneamente
-                if isClearSight and isGunReadyToShoot() then
+                if isClearSight and isGunReadyToShoot(currentGun) then
                     lostSightCounter = 0
                     sightTimeAcc     = sightTimeAcc + 0.016
                     if sightTimeAcc >= 0.035 then
@@ -1461,7 +1529,7 @@ local function fireAtMurdererDirectly()
     local bestPart, isBlocked = getSmartTargetPart(targetChar)
     local allowWaitSight      = waitSight and (shotType ~= "Piercer Bullet")
 
-    if not isGunReadyToShoot() then
+    if not isGunReadyToShoot(gun) then
         if allowWaitSight then startWaitingForSight(targetChar) end
         return
     end
@@ -1480,13 +1548,12 @@ end
 local lastAutoShootTime = 0
 local autoShootConn = RunService.Heartbeat:Connect(function()
     if not Flag("Sheriff_AutoShoot", false) then return end
-    if not isGunReadyToShoot() then return end
-
     local now = os_clock()
     if now - lastAutoShootTime < 0.18 then return end
 
     local gun, _ = getGunLocation()
     if not gun then return end
+    if not isGunReadyToShoot(gun) then return end
 
     local murderer = getMurdererCached()
     if not murderer or not murderer.Character then return end
